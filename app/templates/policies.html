@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}发布策略 · NetworkPolicy 发放演练{% endblock %}
+{% block content %}
+<h1>发布整份 NetworkPolicy</h1>
+<p class="muted">每次提交都把整份策略存成一个新版本，逐版保留内容。发布不会自动生效：各节点需要补录对应版本的生效回执。当前生效的最新版本：<strong class="ver">v{{ snapshot.latest_version }}</strong></p>
+
+{% if error %}<div class="banner err">输入有误：{{ error }}</div>{% endif %}
+
+<form method="post" action="{{ url_for('policies_submit') }}" id="policy-form">
+  <div class="panel">
+    <h2>策略（最多 {{ max_policies }} 条）</h2>
+    <div id="policy-container">
+      {% for policy in rows %}
+      <div class="row-line setup-policy">
+        <label class="f">策略名<input type="text" data-field="policy_name_{i}" value="{{ policy.name }}"></label>
+        <label class="f">Pod 选择器<input type="text" data-field="policy_selector_{i}" value="{{ policy.selector_text }}"></label>
+        <div class="chk">
+          <label><input type="checkbox" data-field="policy_ingress_{i}" {{ 'checked' if policy.ingress }}> 入站</label>
+          <label><input type="checkbox" data-field="policy_egress_{i}" {{ 'checked' if policy.egress }}> 出站</label>
+        </div>
+        <label class="f">入站对端<textarea data-field="policy_ingress_peers_{i}">{{ policy.ingress_peers_text }}</textarea></label>
+        <label class="f">出站对端<textarea data-field="policy_egress_peers_{i}">{{ policy.egress_peers_text }}</textarea></label>
+        <button type="button" class="danger" onclick="removeRow(this)">删除</button>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="toolbar"><button type="button" onclick="addPolicy()">添加策略</button></div>
+  </div>
+
+  <div class="panel">
+    <label class="f">版本备注（可选）<input type="text" name="note" style="max-width:480px" value="{{ note }}"></label>
+    <div class="toolbar">
+      <button type="submit" class="primary">发布新版本</button>
+      <a href="{{ url_for('index') }}">返回面板</a>
+    </div>
+  </div>
+</form>
+
+<div class="panel">
+  <h2>版本历史（新→旧）</h2>
+  {% for v in snapshot.versions %}
+  <div class="row-line">
+    <div class="inline" style="justify-content:space-between">
+      <strong class="ver">v{{ v.version }}</strong>
+      <span class="muted">{{ v.created_at }}</span>
+    </div>
+    {% if v.note %}<div class="muted">备注：{{ v.note }}</div>{% endif %}
+    <table style="margin-top:6px">
+      <tr><th>策略</th><th>Pod 选择器</th><th>方向</th><th>入站对端</th><th>出站对端</th></tr>
+      {% for p in v.policy_rows %}
+      <tr>
+        <td>{{ p.name }}</td>
+        <td class="ver">{{ p.selector_text or '*' }}</td>
+        <td>{% if p.ingress %}入站{% endif %}{% if p.ingress and p.egress %} / {% endif %}{% if p.egress %}出站{% endif %}</td>
+        <td><pre>{{ p.ingress_peers_text if p.ingress else '—' }}</pre></td>
+        <td><pre>{{ p.egress_peers_text if p.egress else '—' }}</pre></td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endfor %}
+</div>
+
+<template id="policy-template">
+  <div class="row-line setup-policy">
+    <label class="f">策略名<input type="text" data-field="policy_name_{i}"></label>
+    <label class="f">Pod 选择器<input type="text" data-field="policy_selector_{i}"></label>
+    <div class="chk">
+      <label><input type="checkbox" data-field="policy_ingress_{i}"> 入站</label>
+      <label><input type="checkbox" data-field="policy_egress_{i}"> 出站</label>
+    </div>
+    <label class="f">入站对端<textarea data-field="policy_ingress_peers_{i}"></textarea></label>
+    <label class="f">出站对端<textarea data-field="policy_egress_peers_{i}"></textarea></label>
+    <button type="button" class="danger" onclick="removeRow(this)">删除</button>
+  </div>
+</template>
+
+<script>
+  const MAX_POLICIES = {{ max_policies }};
+
+  function reindex(container) {
+    container.querySelectorAll(':scope > .row-line').forEach((row, i) => {
+      row.querySelectorAll('[data-field]').forEach(el => {
+        el.name = el.dataset.field.replace('{i}', i);
+      });
+    });
+  }
+
+  function addPolicy() {
+    const container = document.getElementById('policy-container');
+    if (container.querySelectorAll(':scope > .row-line').length >= MAX_POLICIES) return;
+    container.appendChild(document.getElementById('policy-template').content.cloneNode(true));
+    reindex(container);
+  }
+
+  function removeRow(btn) {
+    btn.closest('.row-line').remove();
+    reindex(document.getElementById('policy-container'));
+  }
+
+  document.getElementById('policy-form').addEventListener('submit', () => {
+    reindex(document.getElementById('policy-container'));
+  });
+  reindex(document.getElementById('policy-container'));
+</script>
+{% endblock %}

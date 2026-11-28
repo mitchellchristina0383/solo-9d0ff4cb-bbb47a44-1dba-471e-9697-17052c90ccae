@@ -5,9 +5,17 @@ services:
     container_name: netpol-drill
     ports:
       - "8000:8000"
+    environment:
+      # 演练进度落在具名卷里：同一场演练的所有窗口共享，容器重建也不丢
+      DATA_DIR: /data
+    volumes:
+      - drill-data:/data
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz').status==200 else 1)"]
       interval: 10s
       timeout: 3s
       retries: 5
+
+volumes:
+  drill-data:

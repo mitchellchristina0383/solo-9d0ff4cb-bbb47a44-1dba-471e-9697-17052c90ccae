@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}NetworkPolicy 发放演练{% endblock %}</title>
+  <style>
+    :root { --line: #d0d7de; --bg: #f6f8fa; --ok: #1a7f37; --bad: #cf222e; --warn: #9a6700; --muted: #656d76; --accent: #0969da; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; padding: 24px; color: #1f2328; background: #fff; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    h2 { font-size: 16px; margin: 0 0 10px; }
+    h3 { font-size: 14px; margin: 16px 0 6px; }
+    a { color: var(--accent); }
+    .muted { color: var(--muted); font-size: 13px; }
+    .panel { border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; background: #fff; }
+    .panel.warn { border-color: #d4a72c; background: #fff8c5; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+    .toolbar { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+    .banner { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
+    .banner.ok { background: #dafbe1; border: 1px solid #4ac26b; }
+    .banner.err { background: #ffebe9; border: 1px solid #ff8182; }
+    .nav { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; padding-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
+    .nav .spacer { flex: 1; }
+    .nav a.active { font-weight: 600; color: #1f2328; text-decoration: none; }
+    table { border-collapse: collapse; font-size: 13px; }
+    table th, table td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
+    table th { background: var(--bg); font-weight: 600; }
+    .tag { display: inline-block; border-radius: 10px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+    .tag.ok { background: #dafbe1; color: var(--ok); border: 1px solid #4ac26b; }
+    .tag.bad { background: #ffebe9; color: var(--bad); border: 1px solid #ff8182; }
+    .tag.pending { background: #fff8c5; color: var(--warn); border: 1px solid #d4a72c; }
+    .tag.none { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+    .ver { font-family: ui-monospace, Menlo, Consolas, monospace; }
+    .ver.none { color: var(--muted); }
+    code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+    button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: #f6f8fa; cursor: pointer; font: inherit; font-size: 13px; }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+    button.danger { background: #fff; color: var(--bad); border-color: #ff8182; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    input[type=text], input[type=number], select, textarea { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 13px; }
+    textarea { width: 100%; min-height: 56px; resize: vertical; font-family: ui-monospace, Menlo, Consolas, monospace; }
+    .inline { display: inline-flex; gap: 6px; align-items: center; }
+    .link-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: end; }
+    .link-row .arrow { font-size: 20px; padding-bottom: 6px; color: var(--muted); }
+    .result-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+    .card .big { font-size: 22px; font-weight: 600; margin: 4px 0; }
+    .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 10px; font-size: 13px; margin-top: 8px; }
+    .kv .k { color: var(--muted); }
+    pre { background: var(--bg); border-radius: 6px; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; margin: 0; }
+    ul.help { font-size: 13px; color: var(--muted); margin: 6px 0; padding-left: 20px; }
+    .row-line { padding: 8px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; background: var(--bg); }
+    .setup-pod { display: grid; grid-template-columns: 150px 1fr 140px auto; gap: 8px; align-items: end; }
+    .setup-policy { display: grid; grid-template-columns: 140px 140px 110px 1fr 1fr auto; gap: 8px; align-items: end; }
+    label.f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+    .chk { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+    .scroll { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <div class="nav">
+    <strong>NetworkPolicy 发放演练</strong>
+    {% if snapshot.latest_version %}
+    <a href="{{ url_for('index') }}" class="{{ 'active' if active == 'dashboard' }}">演练面板</a>
+    <a href="{{ url_for('policies') }}" class="{{ 'active' if active == 'policies' }}">发布策略</a>
+    <a href="{{ url_for('index') }}#versions">版本与回执</a>
+    {% endif %}
+    <span class="spacer"></span>
+    <span class="muted">共享进度：所有窗口读写同一份数据</span>
+  </div>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="banner {{ 'err' if category == 'err' else 'ok' }}">{{ message }}</div>
+    {% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</body>
+</html>

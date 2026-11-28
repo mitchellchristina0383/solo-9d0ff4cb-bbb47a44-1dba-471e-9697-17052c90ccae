@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}录入演练 · NetworkPolicy 发放演练{% endblock %}
+{% block content %}
+<h1>录入演练</h1>
+<p class="muted">录入 Pod（名称、标签、所在节点）和首版整份 NetworkPolicy。发布后进入演练：Pod 与标签固定，首版视为已在各节点生效。</p>
+
+{% if error %}<div class="banner err">输入有误：{{ error }}</div>{% endif %}
+
+<form method="post" action="{{ url_for('setup_submit') }}" id="setup-form">
+  <div class="panel">
+    <h2>Pod（最多 {{ max_pods }} 个）</h2>
+    <div id="pod-container">
+      {% for pod in (pods or [{'name':'','labels_text':'','node':''}]) %}
+      <div class="row-line setup-pod">
+        <label class="f">名称<input type="text" data-field="pod_name_{i}" value="{{ pod.name }}"></label>
+        <label class="f">标签（key=value，逗号分隔）<input type="text" data-field="pod_labels_{i}" value="{{ pod.labels_text }}"></label>
+        <label class="f">所在节点<input type="text" data-field="pod_node_{i}" value="{{ pod.node }}"></label>
+        <button type="button" class="danger" onclick="removeRow(this)">删除</button>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="toolbar"><button type="button" onclick="addPod()">添加 Pod</button></div>
+  </div>
+
+  <div class="panel">
+    <h2>首版 NetworkPolicy（最多 {{ max_policies }} 条）</h2>
+    <ul class="help">
+      <li>Pod 选择器留空 = 选中本命名空间全部 Pod；否则填 <code>key=value,key=value</code>。</li>
+      <li>对端每行一个选择器；<code>*</code> 单独一行 = 全选；留空 = 该方向没有允许对端（选中即拒绝）。</li>
+      <li>示例：web 只出不进，api 只接受 web，db 只接受 api。</li>
+    </ul>
+    <div id="policy-container">
+      {% for policy in (policies or [{'name':'','selector_text':'','ingress':False,'egress':False,'ingress_peers_text':'','egress_peers_text':''}]) %}
+      <div class="row-line setup-policy">
+        <label class="f">策略名<input type="text" data-field="policy_name_{i}" value="{{ policy.name }}"></label>
+        <label class="f">Pod 选择器<input type="text" data-field="policy_selector_{i}" value="{{ policy.selector_text }}"></label>
+        <div class="chk">
+          <label><input type="checkbox" data-field="policy_ingress_{i}" {{ 'checked' if policy.ingress }}> 入站</label>
+          <label><input type="checkbox" data-field="policy_egress_{i}" {{ 'checked' if policy.egress }}> 出站</label>
+        </div>
+        <label class="f">入站对端<textarea data-field="policy_ingress_peers_{i}">{{ policy.ingress_peers_text }}</textarea></label>
+        <label class="f">出站对端<textarea data-field="policy_egress_peers_{i}">{{ policy.egress_peers_text }}</textarea></label>
+        <button type="button" class="danger" onclick="removeRow(this)">删除</button>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="toolbar"><button type="button" onclick="addPolicy()">添加策略</button></div>
+  </div>
+
+  <div class="panel">
+    <label class="f">首版备注（可选）<input type="text" name="note" style="max-width:480px" value="{{ note }}"></label>
+    <div class="toolbar">
+      <button type="submit" class="primary">发布首版并开始演练</button>
+      <a href="{{ url_for('index') }}">返回面板</a>
+    </div>
+  </div>
+</form>
+
+<div class="panel">
+  <h2>没有现成数据？</h2>
+  <p class="muted">载入内置演练场景（4 个 Pod、3 个节点、首版 v1 已全部生效），可直接体验重启、回执与链路判定。</p>
+  <form method="post" action="{{ url_for('demo') }}">
+    <button type="submit">载入内置场景</button>
+  </form>
+</div>
+
+<template id="pod-template">
+  <div class="row-line setup-pod">
+    <label class="f">名称<input type="text" data-field="pod_name_{i}"></label>
+    <label class="f">标签（key=value，逗号分隔）<input type="text" data-field="pod_labels_{i}"></label>
+    <label class="f">所在节点<input type="text" data-field="pod_node_{i}"></label>
+    <button type="button" class="danger" onclick="removeRow(this)">删除</button>
+  </div>
+</template>
+
+<template id="policy-template">
+  <div class="row-line setup-policy">
+    <label class="f">策略名<input type="text" data-field="policy_name_{i}"></label>
+    <label class="f">Pod 选择器<input type="text" data-field="policy_selector_{i}"></label>
+    <div class="chk">
+      <label><input type="checkbox" data-field="policy_ingress_{i}"> 入站</label>
+      <label><input type="checkbox" data-field="policy_egress_{i}"> 出站</label>
+    </div>
+    <label class="f">入站对端<textarea data-field="policy_ingress_peers_{i}"></textarea></label>
+    <label class="f">出站对端<textarea data-field="policy_egress_peers_{i}"></textarea></label>
+    <button type="button" class="danger" onclick="removeRow(this)">删除</button>
+  </div>
+</template>
+
+<script>
+  const MAX_POLICIES = {{ max_policies }};
+
+  function reindex(container) {
+    container.querySelectorAll(':scope > .row-line').forEach((row, i) => {
+      row.querySelectorAll('[data-field]').forEach(el => {
+        el.name = el.dataset.field.replace('{i}', i);
+      });
+    });
+  }
+
+  function addPod() {
+    document.getElementById('pod-container').appendChild(
+      document.getElementById('pod-template').content.cloneNode(true));
+    reindex(document.getElementById('pod-container'));
+  }
+
+  function addPolicy() {
+    const container = document.getElementById('policy-container');
+    if (container.querySelectorAll(':scope > .row-line').length >= MAX_POLICIES) return;
+    container.appendChild(document.getElementById('policy-template').content.cloneNode(true));
+    reindex(container);
+  }
+
+  function removeRow(btn) {
+    btn.closest('.row-line').remove();
+    reindex(document.getElementById('pod-container'));
+    reindex(document.getElementById('policy-container'));
+  }
+
+  document.getElementById('setup-form').addEventListener('submit', () => {
+    reindex(document.getElementById('pod-container'));
+    reindex(document.getElementById('policy-container'));
+  });
+
+  reindex(document.getElementById('pod-container'));
+  reindex(document.getElementById('policy-container'));
+</script>
+{% endblock %}

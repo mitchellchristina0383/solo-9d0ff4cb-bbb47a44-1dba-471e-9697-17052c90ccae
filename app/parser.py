@@ -7,9 +7,11 @@ from typing import Dict, List, Tuple
 from .solver import Labels, Policy
 
 MAX_POLICIES = 10
+MAX_PODS = 30
 _KEY_RE = re.compile(r"^(?:[a-z0-9]([-a-z0-9_.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$")
 _VALUE_RE = re.compile(r"^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$|^$")
 _NAME_RE = re.compile(r"^[a-z0-9A-Z][a-z0-9A-Z_.-]{0,62}$")
+_NODE_RE = re.compile(r"^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")
 
 
 class FormError(ValueError):
@@ -58,39 +60,50 @@ def _parse_peer_block(text: str, location: str) -> List[List[Tuple[str, str]]]:
     return peers
 
 
-def parse_form(form: dict) -> Tuple[Dict[str, Labels], List[Policy], List[bool]]:
-    """解析整页表单。
+def parse_pods(form: dict, require_node: bool = True) -> List[Tuple[str, Labels, str]]:
+    """解析 Pod 录入表：名称、标签、所在节点。
 
-    表单字段（下标由前端在提交时重新编号，保证连续）：
-    pod_name_<i>, pod_labels_<i>
-    policy_name_<i>, policy_selector_<i>, policy_ingress_<i>,
-    policy_egress_<i>, policy_ingress_peers_<i>, policy_egress_peers_<i>,
-    policy_deletable_<i>
+    返回按页面顺序排列的 (名称, 标签字典, 节点) 列表。整行空白忽略。
+    ``require_node=False`` 时允许缺少节点字段（清理演练页没有节点列）。
     """
     pod_indices = sorted(
         {int(k.rsplit("_", 1)[1]) for k in form if k.startswith("pod_name_")}
     )
-    policy_indices = sorted(
-        {int(k.rsplit("_", 1)[1]) for k in form if k.startswith("policy_name_")}
-    )
+    if len(pod_indices) > MAX_PODS:
+        raise FormError(f"Pod 最多 {MAX_PODS} 个，当前有 {len(pod_indices)} 个")
 
-    pods: Dict[str, Labels] = {}
+    pods: List[Tuple[str, Labels, str]] = []
+    seen = set()
     for i in pod_indices:
         name = (form.get(f"pod_name_{i}") or "").strip()
         labels_text = form.get(f"pod_labels_{i}") or ""
-        if not name and not labels_text.strip():
+        node = (form.get(f"pod_node_{i}") or "").strip()
+        if not name and not labels_text.strip() and not node:
             continue  # 整行空白，忽略
         if not name:
             raise FormError(f"第 {i + 1} 个 Pod：名称不能为空")
         if not _NAME_RE.match(name):
             raise FormError(f"Pod “{name}”：名称仅允许字母数字及 _.- 且长度不超过 63")
-        if name in pods:
+        if name in seen:
             raise FormError(f"Pod 名称 “{name}” 重复")
-        pods[name] = dict(_parse_label_block(labels_text, f"Pod “{name}” 的标签"))
+        seen.add(name)
+        if require_node:
+            if not node:
+                raise FormError(f"Pod “{name}”：必须填写所在节点")
+            if not _NODE_RE.match(node):
+                raise FormError(f"Pod “{name}”：节点名 “{node}” 不合法")
+        pods.append((name, dict(_parse_label_block(labels_text, f"Pod “{name}” 的标签")), node))
 
     if not pods:
         raise FormError("至少需要录入 1 个 Pod")
+    return pods
 
+
+def parse_policies(form: dict) -> Tuple[List[Policy], List[bool]]:
+    """解析策略表（不含 Pod）。返回策略列表与逐条“可删”标记。"""
+    policy_indices = sorted(
+        {int(k.rsplit("_", 1)[1]) for k in form if k.startswith("policy_name_")}
+    )
     if len(policy_indices) > MAX_POLICIES:
         raise FormError(f"策略最多 {MAX_POLICIES} 条，当前有 {len(policy_indices)} 条")
 
@@ -139,4 +152,19 @@ def parse_form(form: dict) -> Tuple[Dict[str, Labels], List[Policy], List[bool]]
     if not policies:
         raise FormError("至少需要录入 1 条策略")
 
+    return policies, deletable
+
+
+def parse_form(form: dict) -> Tuple[Dict[str, Labels], List[Policy], List[bool]]:
+    """解析整页表单（Pod + 策略），保留给清理演练使用。
+
+    表单字段（下标由前端在提交时重新编号，保证连续）：
+    pod_name_<i>, pod_labels_<i>[, pod_node_<i>]
+    policy_name_<i>, policy_selector_<i>, policy_ingress_<i>,
+    policy_egress_<i>, policy_ingress_peers_<i>, policy_egress_peers_<i>,
+    policy_deletable_<i>
+    """
+    pod_rows = parse_pods(form, require_node=False)
+    pods: Dict[str, Labels] = {name: labels for name, labels, _ in pod_rows}
+    policies, deletable = parse_policies(form)
     return pods, policies, deletable

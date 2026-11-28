@@ -1,4 +1,6 @@
 """解析器校验与 Flask 端到端测试（含批量删除、求解时改标签场景）。"""
+import os
+import tempfile
 import unittest
 
 from app import create_app
@@ -130,11 +132,13 @@ class ParserTest(unittest.TestCase):
 
 class WebFlowTest(unittest.TestCase):
     def setUp(self):
-        self.app = create_app()
+        self._tmp = tempfile.mkdtemp()
+        self.app = create_app(os.path.join(self._tmp, "drill.sqlite3"))
         self.client = self.app.test_client()
 
     def test_index_renders_seed(self):
-        resp = self.client.get("/")
+        # 清理工具已移到 /cleanup（/clean 仍作为别名），根路径是新的发放演练页
+        resp = self.client.get("/cleanup")
         self.assertEqual(resp.status_code, 200)
         self.assertIn("NetworkPolicy 清理演练".encode(), resp.data)
         self.assertIn("p-web-ingress-dup-a".encode(), resp.data)
